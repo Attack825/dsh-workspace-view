@@ -1,3 +1,10 @@
+# [1.3.0](https://github.com/Attack825/dsh-workspace-view/compare/v1.2.1...v1.3.0) (2026-11-30)
+
+
+### Features
+
+* delete a workspace from the card menu ([1b8ea9d](https://github.com/Attack825/dsh-workspace-view/commit/1b8ea9d7975f7d61b0946a2051b6c5fee7d2dd79))
+
 ## [1.2.1](https://github.com/Attack825/dsh-workspace-view/compare/v1.2.0...v1.2.1) (2026-11-27)
 
 

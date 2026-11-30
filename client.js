@@ -5,6 +5,27 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useMemo, useRef, useState } = React
     const h = React.createElement
 
+    // The confirmation dialog portals to the body, where no scrolling or
+    // transformed ancestor can clip it. A shell without react-dom keeps it
+    // inline instead of failing.
+    let ReactDOM = null
+    try {
+      ReactDOM = require('react-dom')
+    } catch (_error) {
+      ReactDOM = null
+    }
+
+    function portal(node) {
+      try {
+        if (ReactDOM !== null && typeof ReactDOM.createPortal === 'function' && typeof document !== 'undefined') {
+          return ReactDOM.createPortal(node, document.body)
+        }
+      } catch (_error) {
+        /* A blocked portal keeps the dialog where it was rendered. */
+      }
+      return node
+    }
+
     const NS = 'dshWorkspaceView'
     const PANEL_ID = 'dsh-workspace-view'
     const STORAGE_KEY = 'dsh-workspace-view/groups/v1'
@@ -33,6 +54,13 @@ window.__ModuleLoader__.load({
       rename: '重命名',
       deleteGroup: '删除分组',
       confirmDelete: '确认删除？',
+      deleteWorkspace: '删除工作区',
+      deleteWorkspaceBody: '将把“{name}”从工作区列表中移除。文件夹与会话记录会保留，其会话将显示在“未分组”下。',
+      deleteWorkspacePending: '正在删除工作区…',
+      deleteWorkspaceFailed: '删除失败：{message}',
+      deleteWorkspaceUnavailable: '工作区服务不可用，无法删除',
+      cancel: '取消',
+      delete: '删除',
       moveUp: '上移',
       moveDown: '下移',
       newSession: '新会话',
@@ -93,6 +121,13 @@ window.__ModuleLoader__.load({
       rename: 'Rename',
       deleteGroup: 'Delete group',
       confirmDelete: 'Confirm delete?',
+      deleteWorkspace: 'Delete workspace',
+      deleteWorkspaceBody: 'This removes “{name}” from the workspace list. The folder and session logs will be kept. Its sessions will appear under Ungrouped.',
+      deleteWorkspacePending: 'Deleting workspace…',
+      deleteWorkspaceFailed: 'Delete failed: {message}',
+      deleteWorkspaceUnavailable: 'The workspace service is unavailable; nothing was deleted',
+      cancel: 'Cancel',
+      delete: 'Delete',
       moveUp: 'Move up',
       moveDown: 'Move down',
       newSession: 'New session',
@@ -281,6 +316,18 @@ window.__ModuleLoader__.load({
         assignments,
         collapsed: state.collapsed.filter((entry) => entry !== id),
       }
+    }
+
+    /**
+     * Drop one Workspace's group assignment after its registration is gone, so
+     * the saved layout never carries an id this page can no longer render.
+     */
+    function forgetWorkspace(state, workspaceId) {
+      if (typeof workspaceId !== 'string' || workspaceId === '') return state
+      if (!(workspaceId in state.assignments)) return state
+      const assignments = { ...state.assignments }
+      delete assignments[workspaceId]
+      return { ...state, assignments }
     }
 
     function moveGroup(state, id, delta) {
@@ -591,6 +638,16 @@ window.__ModuleLoader__.load({
 .dwv-btn-primary{border:1px solid transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
 .dwv-btn-ghost{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary)}
 .dwv-btn-ghost:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
+.dwv-btn-danger{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-state-error-primary)}
+.dwv-btn-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger)}
+.dwv-btn:disabled{opacity:.5;cursor:default}
+.dwv-modal-backdrop{position:fixed;inset:0;z-index:120;display:flex;align-items:flex-start;justify-content:center;padding:14vh 24px 24px;overflow:auto;background:var(--dsw-alias-bg-mask-1)}
+.dwv-modal{width:min(440px,100%);display:flex;flex-direction:column;gap:8px;padding:20px;border-radius:14px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 18px 48px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);outline:none}
+.dwv-modal-title{margin:0;font-size:15px;line-height:22px;font-weight:600}
+.dwv-modal-body{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+.dwv-modal-status{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.dwv-modal-error{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
+.dwv-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 .dwv-section{display:flex;flex-direction:column;gap:8px}
 .dwv-section-title{margin:0;font-size:12px;line-height:18px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}
 .dwv-recent-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
@@ -651,6 +708,8 @@ window.__ModuleLoader__.load({
 .dwv-menu-item:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent)}
 .dwv-menu-item[data-checked="true"]{color:var(--dsw-alias-brand-primary);font-weight:600}
 .dwv-menu-item:disabled{opacity:.45;cursor:default}
+.dwv-menu-item-danger{color:var(--dsw-alias-state-error-primary)}
+.dwv-menu-item-danger:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent)}
 .dwv-menu-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--sw)}
 .dwv-swatch-rows{display:flex;flex-direction:column;gap:5px;padding:2px 8px 9px}
 .dwv-swatches{display:flex;flex-wrap:wrap;gap:7px;padding:0}
@@ -701,6 +760,93 @@ window.__ModuleLoader__.load({
       return ref
     }
 
+    /**
+     * Confirmation gate for deleting one Workspace registration. It exists only
+     * while a target does; the page owns busy and error state so a refused Host
+     * call can keep the dialog open for a retry.
+     */
+    function DeleteWorkspaceDialog({ target, busy, error, t, onCancel, onConfirm }) {
+      const panelRef = useRef(null)
+      const close = useCallback(() => {
+        if (!busy) onCancel()
+      }, [busy, onCancel])
+
+      useEffect(() => {
+        const panel = panelRef.current
+        if (panel !== null && typeof panel.focus === 'function') panel.focus()
+      }, [])
+
+      useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const onKey = (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            close()
+            return
+          }
+          if (event.key !== 'Tab') return
+          const panel = panelRef.current
+          if (panel === null || typeof panel.querySelectorAll !== 'function') return
+          const focusable = panel.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
+          if (focusable.length === 0) return
+          const first = focusable[0]
+          const last = focusable[focusable.length - 1]
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault()
+            last.focus()
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault()
+            first.focus()
+          }
+        }
+        document.addEventListener('keydown', onKey, true)
+        return () => document.removeEventListener('keydown', onKey, true)
+      }, [close])
+
+      return portal(h(
+        'div',
+        {
+          className: 'dwv-modal-backdrop',
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget) close()
+          },
+        },
+        h(
+          'div',
+          {
+            className: 'dwv-modal',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-labelledby': 'dwv-delete-title',
+            'aria-describedby': 'dwv-delete-body',
+            tabIndex: -1,
+            ref: panelRef,
+          },
+          h('h2', { id: 'dwv-delete-title', className: 'dwv-modal-title' }, t('deleteWorkspace')),
+          h('p', { id: 'dwv-delete-body', className: 'dwv-modal-body' }, t('deleteWorkspaceBody', { name: target.title })),
+          busy ? h('p', { className: 'dwv-modal-status', role: 'status' }, t('deleteWorkspacePending')) : null,
+          error === null || error === undefined || error === '' ? null : h('p', { className: 'dwv-modal-error', role: 'alert' }, error),
+          h(
+            'div',
+            { className: 'dwv-modal-actions' },
+            h('button', { type: 'button', className: 'dwv-btn dwv-btn-ghost', disabled: busy, onClick: close }, t('cancel')),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dwv-btn dwv-btn-danger',
+                disabled: busy,
+                onClick: () => {
+                  if (!busy) onConfirm()
+                },
+              },
+              t('delete'),
+            ),
+          ),
+        ),
+      ))
+    }
+
     function StatusDot({ state, t }) {
       if (state === 'idle') return null
       const label = state === 'waiting' ? t('statusWaiting') : state === 'running' ? t('statusRunning') : t('statusDone')
@@ -726,11 +872,68 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CardMenu({ card, groups, currentGroupId, t, onMove }) {
+    /**
+     * Whether the card menu offers delete: the page must be able to run it, and
+     * the Host's Workspace permission hook (when the composition has one) must
+     * allow it. Without the hook the row stays visible; the Host still decides.
+     */
+    function canDeleteWorkspace(useWorkspaceAccess, workspaceId, hasHandler) {
+      if (typeof hasHandler !== 'function') return false
+      if (typeof useWorkspaceAccess !== 'function') return true
+      return useWorkspaceAccess(workspaceId, 'workspace/delete') === true
+    }
+
+    /** The open panel of a card menu: group choices, then the destructive row. */
+    function CardMenuPanel({ card, groups, currentGroupId, canDelete, t, onMove, onDelete, onClose }) {
+      const choices = [{ id: null, title: t('ungrouped'), color: undefined }, ...groups.map((group) => ({ id: group.id, title: group.title, color: group.color }))]
+      return h(
+        'div',
+        { className: 'dwv-menu', role: 'menu' },
+        h('div', { className: 'dwv-menu-label' }, t('moveTo')),
+        choices.map((choice) =>
+          h(
+            'button',
+            {
+              key: choice.id === null ? '__ungrouped__' : choice.id,
+              type: 'button',
+              role: 'menuitemradio',
+              'aria-checked': (currentGroupId ?? null) === choice.id,
+              'data-checked': (currentGroupId ?? null) === choice.id ? 'true' : 'false',
+              className: 'dwv-menu-item',
+              onClick: () => {
+                onClose()
+                onMove(card.workspaceId, choice.id)
+              },
+            },
+            choice.color === undefined ? null : h('span', { className: 'dwv-menu-dot', style: { '--sw': colorValue(choice.color) } }),
+            choice.title,
+          ),
+        ),
+        canDelete
+          ? h('div', { className: 'dwv-menu-sep' })
+          : null,
+        canDelete
+          ? h(
+              'button',
+              {
+                type: 'button',
+                role: 'menuitem',
+                className: 'dwv-menu-item dwv-menu-item-danger',
+                onClick: () => {
+                  onClose()
+                  onDelete(card)
+                },
+              },
+              t('deleteWorkspace'),
+            )
+          : null,
+      )
+    }
+
+    function CardMenu({ card, groups, currentGroupId, canDelete, t, onMove, onDelete }) {
       const [open, setOpen] = useState(false)
       const close = useCallback(() => setOpen(false), [])
       const ref = useDismiss(open, close)
-      const choices = [{ id: null, title: t('ungrouped'), color: undefined }, ...groups.map((group) => ({ id: group.id, title: group.title, color: group.color }))]
       return h(
         'div',
         { className: `dwv-menu-wrap${open ? ' dwv-menu-open' : ''}`, ref },
@@ -747,36 +950,14 @@ window.__ModuleLoader__.load({
           '⋯',
         ),
         open
-          ? h(
-              'div',
-              { className: 'dwv-menu', role: 'menu' },
-              h('div', { className: 'dwv-menu-label' }, t('moveTo')),
-              choices.map((choice) =>
-                h(
-                  'button',
-                  {
-                    key: choice.id === null ? '__ungrouped__' : choice.id,
-                    type: 'button',
-                    role: 'menuitemradio',
-                    'aria-checked': (currentGroupId ?? null) === choice.id,
-                    'data-checked': (currentGroupId ?? null) === choice.id ? 'true' : 'false',
-                    className: 'dwv-menu-item',
-                    onClick: () => {
-                      close()
-                      onMove(card.workspaceId, choice.id)
-                    },
-                  },
-                  choice.color === undefined ? null : h('span', { className: 'dwv-menu-dot', style: { '--sw': colorValue(choice.color) } }),
-                  choice.title,
-                ),
-              ),
-            )
+          ? h(CardMenuPanel, { card, groups, currentGroupId, canDelete, t, onMove, onDelete, onClose: close })
           : null,
       )
     }
 
-    function WorkspaceCard({ entry, expanded, now, t, statuses, groups, currentGroupId, color, dragging, pathState = 'ok', onOpenSession, onStartSession, onMove, onToggleExpand, onDragStart, onDragEnd }) {
+    function WorkspaceCard({ entry, expanded, now, t, statuses, groups, currentGroupId, color, dragging, pathState = 'ok', useWorkspaceAccess, onOpenSession, onStartSession, onMove, onDelete, onToggleExpand, onDragStart, onDragEnd }) {
       const card = entry.card
+      const canDelete = canDeleteWorkspace(useWorkspaceAccess, card.workspaceId, onDelete)
       const sessions = entry.allSessions ? entry.sessions : expanded ? card.sessions : card.sessions.slice(0, CARD_SESSION_LIMIT)
       const hidden = entry.allSessions ? 0 : Math.max(0, card.sessions.length - CARD_SESSION_LIMIT)
       const blocked = pathState !== 'ok'
@@ -817,7 +998,7 @@ window.__ModuleLoader__.load({
               },
               '＋',
             ),
-            h(CardMenu, { card, groups, currentGroupId, t, onMove }),
+            h(CardMenu, { card, groups, currentGroupId, canDelete, t, onMove, onDelete }),
           ),
         ),
         h(
@@ -857,7 +1038,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function GroupSection({ group, entries, collapsed, dropActive, now, t, statuses, groups, assignments, expandedCards, pathStateOf, onToggleCollapse, onRename, onColor, onDelete, onMoveUp, onMoveDown, onOpenSession, onStartSession, onMoveWorkspace, onToggleExpand, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, onGroupDragStart, canMoveUp, canMoveDown }) {
+    function GroupSection({ group, entries, collapsed, dropActive, now, t, statuses, groups, assignments, expandedCards, pathStateOf, useWorkspaceAccess, onToggleCollapse, onRename, onColor, onDelete, onDeleteWorkspace, onMoveUp, onMoveDown, onOpenSession, onStartSession, onMoveWorkspace, onToggleExpand, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, onGroupDragStart, canMoveUp, canMoveDown }) {
       const [menuOpen, setMenuOpen] = useState(false)
       const [confirming, setConfirming] = useState(false)
       const [editing, setEditing] = useState(false)
@@ -1025,9 +1206,11 @@ window.__ModuleLoader__.load({
                     color: group.color,
                     pathState: pathStateOf(entry.card.path),
                     dragging: false,
+                    useWorkspaceAccess,
                     onOpenSession,
                     onStartSession,
                     onMove: onMoveWorkspace,
+                    onDelete: onDeleteWorkspace,
                     onToggleExpand,
                     onDragStart,
                     onDragEnd,
@@ -1038,7 +1221,7 @@ window.__ModuleLoader__.load({
     }
 
     function OverviewPage(props) {
-      const { t, useWorkspaces, useSessions, useSessionStatus, openSession, startSession } = props
+      const { t, useWorkspaces, useSessions, useSessionStatus, useWorkspaceAccess, openSession, startSession, deleteWorkspace } = props
       const workspaceSnapshot = useWorkspaces((state) => state)
       const sessionsSnapshot = useSessions((state) => state)
       const statusSnapshot = useSessionStatus((state) => state)
@@ -1051,8 +1234,13 @@ window.__ModuleLoader__.load({
       const [dragging, setDragging] = useState(null)
       const [dropTarget, setDropTarget] = useState(undefined)
       const [pathHealth, setPathHealth] = useState(() => ({ missing: new Set(), unreachable: new Set() }))
+      const [deleteTarget, setDeleteTarget] = useState(null)
+      const [deleteBusy, setDeleteBusy] = useState(false)
+      const [deleteError, setDeleteError] = useState('')
       const syncTimer = useRef(null)
       const hydrated = useRef(false)
+      // A confirm click may land twice before React commits the busy flag.
+      const deleteInFlight = useRef(false)
 
       const schedulePush = useCallback((state) => {
         if (syncTimer.current !== null) clearTimeout(syncTimer.current)
@@ -1134,6 +1322,47 @@ window.__ModuleLoader__.load({
           return stamped
         })
       }, [schedulePush])
+
+      const askDelete = useCallback((card) => {
+        deleteInFlight.current = false
+        setDeleteError('')
+        setDeleteBusy(false)
+        setDeleteTarget({ workspaceId: card.workspaceId, title: card.title })
+      }, [])
+
+      const cancelDelete = useCallback(() => {
+        if (deleteBusy || deleteInFlight.current) return
+        setDeleteTarget(null)
+        setDeleteError('')
+      }, [deleteBusy])
+
+      const confirmDelete = useCallback(() => {
+        if (deleteTarget === null || deleteInFlight.current || typeof deleteWorkspace !== 'function') return
+        const target = deleteTarget
+        deleteInFlight.current = true
+        setDeleteBusy(true)
+        setDeleteError('')
+        void (async () => {
+          try {
+            await deleteWorkspace(target.workspaceId)
+            deleteInFlight.current = false
+            setDeleteBusy(false)
+            setDeleteTarget(null)
+            mutate((previous) => forgetWorkspace(previous, target.workspaceId))
+            setExpandedCards((previous) => {
+              if (!previous.has(target.workspaceId)) return previous
+              const next = new Set(previous)
+              next.delete(target.workspaceId)
+              return next
+            })
+          } catch (error) {
+            deleteInFlight.current = false
+            setDeleteBusy(false)
+            const message = error instanceof Error && error.message !== '' ? error.message : String(error)
+            setDeleteError(t('deleteWorkspaceFailed', { message }))
+          }
+        })()
+      }, [deleteTarget, deleteWorkspace, mutate, t])
 
       const archived = useMemo(() => new Set(Array.isArray(workspaceSnapshot.archivedSessionIds) ? workspaceSnapshot.archivedSessionIds : []), [workspaceSnapshot.archivedSessionIds])
       const pinned = useMemo(() => new Set(Array.isArray(workspaceSnapshot.pinnedSessionIds) ? workspaceSnapshot.pinnedSessionIds : []), [workspaceSnapshot.pinnedSessionIds])
@@ -1251,9 +1480,11 @@ window.__ModuleLoader__.load({
           color: (groups.groups.find((group) => group.id === groups.assignments[entry.card.workspaceId]) ?? {}).color,
           pathState: pathStateOf(entry.card.path),
           dragging: dragging !== null && dragging.kind === 'card' && dragging.id === entry.card.workspaceId,
+          useWorkspaceAccess,
           onOpenSession: openSession,
           onStartSession: startSession,
           onMove: (workspaceId, groupId) => mutate((previous) => assignWorkspace(previous, workspaceId, groupId)),
+          onDelete: askDelete,
           onToggleExpand: toggleCard,
           onDragStart: cardDragStart,
           onDragEnd: endDrag,
@@ -1369,6 +1600,7 @@ window.__ModuleLoader__.load({
                       assignments: groups.assignments,
                       expandedCards,
                       pathStateOf,
+                      useWorkspaceAccess,
                       onToggleCollapse: (groupId) => mutate((previous) => toggleCollapsed(previous, groupId)),
                       onRename: (groupId, title) => mutate((previous) => renameGroup(previous, groupId, title)),
                       onColor: (groupId, colorId) => mutate((previous) => setGroupColor(previous, groupId, colorId)),
@@ -1377,6 +1609,7 @@ window.__ModuleLoader__.load({
                       onMoveDown: (groupId) => mutate((previous) => moveGroup(previous, groupId, 1)),
                       onOpenSession: openSession,
                       onStartSession: startSession,
+                      onDeleteWorkspace: askDelete,
                       onMoveWorkspace: (workspaceId, groupId) => mutate((previous) => assignWorkspace(previous, workspaceId, groupId)),
                       onToggleExpand: toggleCard,
                       onDragStart: cardDragStart,
@@ -1413,6 +1646,16 @@ window.__ModuleLoader__.load({
                     : null,
                 ),
         ),
+        deleteTarget === null
+          ? null
+          : h(DeleteWorkspaceDialog, {
+              target: deleteTarget,
+              busy: deleteBusy,
+              error: deleteError,
+              t,
+              onCancel: cancelDelete,
+              onConfirm: confirmDelete,
+            }),
       )
     }
 
@@ -1453,6 +1696,15 @@ window.__ModuleLoader__.load({
           ctx.layout.selectPanel(null)
           ctx.uiWorkspace.startSession(workspaceId)
         }
+        /**
+         * Remove one Workspace registration on the Host. Files and Session logs
+         * stay; the Sessions fall under Ungrouped.
+         */
+        const deleteWorkspace = async (workspaceId) => {
+          const service = ctx.get('workspaces')
+          if (service === undefined) throw new Error(t('deleteWorkspaceUnavailable'))
+          await service.delete(workspaceId)
+        }
 
         ctx.slots.inject('main', () =>
           ctx.slots.register(
@@ -1460,7 +1712,7 @@ window.__ModuleLoader__.load({
               name: 'main',
               key: PANEL_ID,
               locale: NS,
-              inject: () => ({ openSession, startSession }),
+              inject: () => ({ openSession, startSession, deleteWorkspace }),
             },
             OverviewPage,
           ),
@@ -1484,6 +1736,7 @@ window.__ModuleLoader__.load({
         createGroupState,
         renameGroup,
         deleteGroup,
+        forgetWorkspace,
         moveGroup,
         reorderGroup,
         assignWorkspace,
@@ -1500,6 +1753,9 @@ window.__ModuleLoader__.load({
         emptyGroupState,
         preferLocalState,
         WorkspaceCard,
+        CardMenuPanel,
+        canDeleteWorkspace,
+        DeleteWorkspaceDialog,
         GROUP_COLORS,
         colorValue,
         nextGroupColor,

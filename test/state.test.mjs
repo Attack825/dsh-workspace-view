@@ -32,6 +32,7 @@ const {
   createGroupState,
   renameGroup,
   deleteGroup,
+  forgetWorkspace,
   moveGroup,
   reorderGroup,
   assignWorkspace,
@@ -46,6 +47,9 @@ const {
   workspaceName,
   shortPath,
   OverviewPage,
+  CardMenuPanel,
+  DeleteWorkspaceDialog,
+  canDeleteWorkspace,
   GROUP_COLORS,
   colorValue,
   nextGroupColor,
@@ -68,6 +72,12 @@ const t = (key, values = {}) => {
     'sessions.one': '{n} 条会话',
     'sessions.other': '{n} 条会话',
     moveTo: '移动到分组',
+    deleteWorkspace: '删除工作区',
+    deleteWorkspaceBody: '将把“{name}”从工作区列表中移除。文件夹与会话记录会保留，其会话将显示在“未分组”下。',
+    deleteWorkspacePending: '正在删除工作区…',
+    deleteWorkspaceFailed: '删除失败：{message}',
+    cancel: '取消',
+    delete: '删除',
     newSession: '新会话',
     noSessions: '还没有会话',
     emptyTitle: '还没有工作区',
@@ -485,4 +495,56 @@ test('a missing workspace path shows the badge and blocks new sessions', () => {
   assert.equal(disabled.length, 1, 'the new-session button should be the only disabled control')
   assert.equal(disabled[0].props.title, '路径不可用，无法新建会话')
   assert.ok(renderedClasses(element).some((name) => name.split(' ').includes('dwv-card-invalid')))
+})
+
+test('forgetWorkspace drops only the removed workspace assignment', () => {
+  const before = state([{ id: 'g1', title: 'A' }], { w1: 'g1', w2: 'g1' })
+  const after = forgetWorkspace(before, 'w1')
+  assert.deepEqual(after.assignments, { w2: 'g1' })
+  assert.deepEqual(after.groups, before.groups)
+  assert.equal(forgetWorkspace(after, 'w1'), after, 'a second delete changes nothing')
+  assert.equal(forgetWorkspace(before, ''), before)
+  assert.equal(forgetWorkspace(before, undefined), before)
+  assert.deepEqual(forgetWorkspace(before, 'w2').assignments, { w1: 'g1' })
+})
+
+test('deleting a workspace needs a handler and an allowed Host action', () => {
+  assert.equal(canDeleteWorkspace(undefined, 'w1', () => {}), true, 'no permission hook keeps the row and lets the Host decide')
+  assert.equal(canDeleteWorkspace(undefined, 'w1', undefined), false, 'no handler hides the row')
+  assert.equal(canDeleteWorkspace(() => true, 'w1', () => {}), true)
+  assert.equal(canDeleteWorkspace(() => false, 'w1', () => {}), false)
+  assert.equal(canDeleteWorkspace(() => undefined, 'w1', () => {}), false, 'an unresolved permission is not a yes')
+})
+
+test('the card menu offers delete only when allowed', () => {
+  const card = { workspaceId: 'w1', title: '车桩监测', path: 'D:\\car', sessions: [], count: 0, lastActivity: 0 }
+  const base = { card, groups: [], currentGroupId: undefined, t, onMove: () => {}, onDelete: () => {}, onClose: () => {} }
+  const withDelete = CardMenuPanel({ ...base, canDelete: true })
+  const withText = renderedText(withDelete)
+  assert.ok(withText.includes('移动到分组'), 'group choices stay first')
+  assert.ok(withText.includes('删除工作区'), 'the destructive row renders')
+  assert.ok(renderedClasses(withDelete).includes('dwv-menu-item dwv-menu-item-danger'))
+
+  const withoutDelete = CardMenuPanel({ ...base, canDelete: false })
+  assert.ok(!renderedText(withoutDelete).includes('删除工作区'))
+})
+
+test('the delete dialog names the workspace and explains what is kept', () => {
+  const target = { workspaceId: 'w1', title: '车桩监测' }
+  const idle = DeleteWorkspaceDialog({ target, busy: false, error: '', t, onCancel: () => {}, onConfirm: () => {} })
+  const text = renderedText(idle).join('\n')
+  assert.ok(text.includes('删除工作区'))
+  assert.ok(text.includes('车桩监测'))
+  assert.ok(text.includes('文件夹与会话记录会保留'))
+  assert.ok(text.includes('取消') && text.includes('删除'))
+  assert.equal(findNodes(idle, (node) => node.type === 'button').length, 2)
+  assert.equal(findNodes(idle, (node) => node.props?.disabled === true).length, 0)
+  assert.deepEqual(findNodes(idle, (node) => node.props?.role === 'dialog').length, 1)
+
+  const busy = DeleteWorkspaceDialog({ target, busy: true, error: '删除失败：boom', t, onCancel: () => {}, onConfirm: () => {} })
+  const busyText = renderedText(busy).join('\n')
+  assert.ok(busyText.includes('正在删除工作区…'))
+  assert.ok(busyText.includes('删除失败：boom'))
+  const disabled = findNodes(busy, (node) => node.props?.disabled === true)
+  assert.equal(disabled.length, 2, 'both dialog buttons are disabled while deleting')
 })

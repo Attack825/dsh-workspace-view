@@ -1,3 +1,10 @@
+# [1.4.0](https://github.com/Attack825/dsh-workspace-view/compare/v1.3.0...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* refresh workspace overview with status filters, pins and compact list ([a6f0646](https://github.com/Attack825/dsh-workspace-view/commit/a6f0646fddac0aaab028b57112ff72e094aaf87c))
+
 # [1.3.0](https://github.com/Attack825/dsh-workspace-view/compare/v1.2.1...v1.3.0) (2026-11-30)
 
 

@@ -548,3 +548,52 @@ test('the delete dialog names the workspace and explains what is kept', () => {
   const disabled = findNodes(busy, (node) => node.props?.disabled === true)
   assert.equal(disabled.length, 2, 'both dialog buttons are disabled while deleting')
 })
+
+test('status filtering respects pending interactions, search and recent activity', () => {
+  const { filterByStatus } = api._internal
+  const cards = [{ title: 'Project', path: '/demo', sessions: [
+    { id: 'a', title: 'Build', updatedAt: 10 },
+    { id: 'b', title: 'Test', updatedAt: 20 },
+    { id: 'c', title: 'Review', updatedAt: 30 },
+    { id: 'd', title: 'Notes', updatedAt: 40 },
+  ] }, { title: 'Empty', sessions: [] }]
+  const statuses = new Map([
+    ['a', { pendingInteraction: {}, running: true }],
+    ['b', { running: true }],
+    ['c', { completionUnread: true }],
+  ])
+  assert.equal(filterByStatus(cards, statuses, 'all'), cards)
+  for (const [filter, id] of Object.entries({ waiting: 'a', running: 'b', done: 'c', idle: 'd' })) {
+    const visible = filterByStatus(cards, statuses, filter)
+    assert.equal(visible.length, 1)
+    assert.equal(visible[0].count, 1)
+    assert.deepEqual(recentItems(visible, '', 5).map((item) => item.id), [id])
+    assert.equal(matchCards(visible, 'test').length, id === 'b' ? 1 : 0)
+  }
+  assert.equal(cards[0].sessions.length, 4)
+})
+
+test('workspace pins survive layout saves and are removed on deletion or unpin', () => {
+  const { togglePin } = api._internal
+  const state = togglePin(togglePin(emptyGroupState(), 'w1'), 'w2')
+  assert.deepEqual(normalizeGroupState({ ...state, pins: [...state.pins, 'w2', null, ''] }).pins, ['w2', 'w1'])
+  const next = forgetWorkspace(state, 'w1')
+  assert.deepEqual(next.pins, ['w2'])
+  const cleared = togglePin(next, 'w2')
+  assert.deepEqual(cleared.pins, [])
+  assert.equal(preferLocalState({ ...cleared, savedAt: 20 }, { ...state, savedAt: 10 }), true)
+})
+
+test('compact view shows one session until expanded and leaves search hits scoped', () => {
+  const props = pageProps()
+  window.localStorage.setItem('dsh-workspace-view/view/v1', 'list')
+  assert.equal(OverviewPage(props).props['data-view'], 'list')
+  const sessions = [{ id: '1', title: 'First' }, { id: '2', title: 'Second' }]
+  const entry = { compact: true, allSessions: true, sessions, card: {
+    title: 'Demo', path: '/demo', sessions: [...sessions, { id: '3', title: 'Other' }], count: 3,
+  } }
+  const render = (expanded) => renderedText(WorkspaceCard({ entry, expanded, t, statuses: new Map(), now: Date.now() }))
+  assert.ok(!render(false).includes('Second'))
+  assert.ok(render(true).includes('Second'))
+  assert.ok(!render(true).includes('Other'))
+})

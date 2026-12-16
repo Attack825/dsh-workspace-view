@@ -28,6 +28,16 @@ window.__ModuleLoader__.load({
 
     const NS = 'dshWorkspaceView'
     const PANEL_ID = 'dsh-workspace-view'
+    const VIEW_KEY = 'dsh-workspace-view/view/v1'
+    const FILTERS = { all: 'allStates', running: 'statusRunning', waiting: 'statusWaiting', done: 'statusDone', idle: 'statusIdle' }
+
+    function loadView() {
+      try {
+        if (window.localStorage.getItem(VIEW_KEY) === 'list') return 'list'
+      } catch { /* Storage may be disabled. */ }
+      return 'grid'
+    }
+
     const STORAGE_KEY = 'dsh-workspace-view/groups/v1'
     const STATE_ENDPOINT = '/dsh-workspace-view/state'
     const PROBE_ENDPOINT = '/dsh-workspace-view/probe'
@@ -78,6 +88,9 @@ window.__ModuleLoader__.load({
       expandAll: '全部展开',
       loading: '正在加载工作区…',
       noSessions: '还没有会话',
+      allStates: '全部', statusIdle: '空闲', filterLabel: '会话状态',
+      pin: '置顶工作区', unpin: '取消置顶', pinnedSpaces: '已置顶',
+      grid: '卡片视图', list: '紧凑列表', filtered: '筛选结果',
       statusRunning: '运行中',
       statusWaiting: '等待处理',
       statusDone: '有新结果',
@@ -145,6 +158,9 @@ window.__ModuleLoader__.load({
       expandAll: 'Expand all',
       loading: 'Loading workspaces…',
       noSessions: 'No sessions yet',
+      allStates: 'All', statusIdle: 'Idle', filterLabel: 'Session status',
+      pin: 'Pin workspace', unpin: 'Unpin workspace', pinnedSpaces: 'Pinned',
+      grid: 'Card view', list: 'Compact list', filtered: 'Filtered results',
       statusRunning: 'Running',
       statusWaiting: 'Waiting for you',
       statusDone: 'New result',
@@ -234,6 +250,9 @@ window.__ModuleLoader__.load({
       if (!isRecord(raw) || raw.version !== 1) return next
       if (typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) && raw.savedAt > 0) next.savedAt = raw.savedAt
 
+      if (Array.isArray(raw.pins)) {
+        next.pins = [...new Set(raw.pins.filter((id) => typeof id === 'string' && id.trim()))]
+      }
       const seenIds = new Set()
       const seenTitles = new Set()
       if (Array.isArray(raw.groups)) {
@@ -322,8 +341,14 @@ window.__ModuleLoader__.load({
      * Drop one Workspace's group assignment after its registration is gone, so
      * the saved layout never carries an id this page can no longer render.
      */
+    function togglePin(state, id) {
+      const pins = state.pins ?? []
+      return { ...state, pins: pins.includes(id) ? pins.filter((pin) => pin !== id) : [id, ...pins] }
+    }
+
     function forgetWorkspace(state, workspaceId) {
       if (typeof workspaceId !== 'string' || workspaceId === '') return state
+      if (state.pins?.includes(workspaceId)) state = togglePin(state, workspaceId)
       if (!(workspaceId in state.assignments)) return state
       const assignments = { ...state.assignments }
       delete assignments[workspaceId]
@@ -404,7 +429,7 @@ window.__ModuleLoader__.load({
     }
 
     function layoutWeight(state) {
-      return state.groups.length * 1000 + Object.keys(state.assignments).length
+      return state.groups.length * 1000 + Object.keys(state.assignments).length + (state.pins?.length ?? 0)
     }
 
     /**
@@ -413,7 +438,7 @@ window.__ModuleLoader__.load({
      * so an offline stretch cannot erase groups that never reached the Host.
      */
     function preferLocalState(local, host) {
-      if (local.groups.length === 0 && Object.keys(local.assignments).length === 0) return false
+      if (layoutWeight(local) === 0 && !local.pins) return false
       if (local.savedAt > host.savedAt) return true
       if (host.savedAt > local.savedAt) return false
       return layoutWeight(local) > layoutWeight(host)
@@ -607,6 +632,18 @@ window.__ModuleLoader__.load({
       return matched
     }
 
+    function filterByStatus(cards, statuses, filter) {
+      if (filter === 'all') return cards
+      const result = []
+      for (const card of cards) {
+        const sessions = card.sessions.filter((item) => sessionState(statuses.get(item.id)) === filter)
+        if (!sessions.length) continue
+        const lastActivity = sessions.reduce((latest, item) => Math.max(latest, item.updatedAt), 0)
+        result.push({ ...card, sessions, count: sessions.length, lastActivity })
+      }
+      return result.sort((a, b) => b.lastActivity - a.lastActivity)
+    }
+
     function recentItems(cards, query, limit) {
       const q = query.trim().toLowerCase()
       const items = []
@@ -625,16 +662,16 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
 
     const CSS = `
-.dwv-page{height:100%;min-height:0;box-sizing:border-box;overflow:auto;padding:28px 36px 64px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:14px}
+.dwv-page{height:100%;min-height:0;box-sizing:border-box;overflow:auto;padding:clamp(16px,3vw,40px) clamp(14px,4vw,52px) 64px;container-type:inline-size;background:linear-gradient(165deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,transparent),transparent 380px),var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:14px}
 .dwv-inner{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
-.dwv-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.dwv-title{margin:0;font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.01em}
+.dwv-head{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.dwv-title{margin:0;font-size:25px;line-height:34px;font-weight:600;letter-spacing:-.01em}
 .dwv-subtitle{margin:3px 0 0;font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.dwv-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dwv-search{width:240px;height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;font-size:13px;outline:none}
+.dwv-tools{width:480px;max-width:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dwv-search{width:100%;box-sizing:border-box;height:36px;padding:0 10px 0 34px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;font-size:13px;outline:none}
 .dwv-search::placeholder{color:var(--dsw-alias-label-secondary)}
 .dwv-search:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.dwv-btn{height:32px;padding:0 12px;border-radius:8px;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dwv-btn{height:36px;padding:0 12px;border-radius:8px;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .dwv-btn-primary{border:1px solid transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
 .dwv-btn-ghost{border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary)}
 .dwv-btn-ghost:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
@@ -649,12 +686,11 @@ window.__ModuleLoader__.load({
 .dwv-modal-error{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
 .dwv-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 .dwv-section{display:flex;flex-direction:column;gap:8px}
-.dwv-section-title{margin:0;font-size:12px;line-height:18px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--dsw-alias-label-secondary)}
-.dwv-recent-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
-.dwv-recent-row{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dwv-section-title{display:flex;align-items:center;gap:7px;margin:0;font-size:14px;line-height:18px;font-weight:600;letter-spacing:.02em;color:inherit}
+.dwv-recent-list{border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);padding:5px;list-style:none;margin:0;display:flex;flex-direction:column;gap:1px}
+.dwv-recent-row{display:flex;align-items:center;gap:12px;width:100%;height:38px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .dwv-recent-row:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
-.dwv-recent-ws{max-width:220px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:13px}
-.dwv-recent-sep{color:var(--dsw-alias-label-secondary);flex:none}
+.dwv-recent-ws{width:clamp(110px,20%,220px);flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:13px}
 .dwv-recent-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .dwv-recent-time{flex:none;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .dwv-group{display:flex;flex-direction:column;gap:10px;border-radius:12px;padding:4px;margin:-4px}
@@ -665,18 +701,18 @@ window.__ModuleLoader__.load({
 .dwv-chevron{display:inline-block;font-size:10px;line-height:1;transition:transform .15s ease}
 .dwv-chevron-open{transform:rotate(90deg)}
 .dwv-group-title{margin:0;font-size:14px;line-height:22px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}
-.dwv-group-count{font-size:12px;color:var(--dsw-alias-label-secondary);flex:none}
+.dwv-group-count{padding:1px 7px;border-radius:12px;background:color-mix(in srgb,currentColor 9%,transparent);font-size:12px;color:var(--dsw-alias-label-secondary);flex:none}
 .dwv-group-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--dwv-color,var(--dsw-alias-state-idle-primary));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-bg-base) 42%,transparent)}
 .dwv-group-dot-neutral{background:var(--dsw-alias-border-l2);box-shadow:none}
 .dwv-head-spacer{width:20px;flex:none}
 .dwv-grip{margin-left:auto;flex:none;padding:0 4px;color:var(--dsw-alias-label-secondary);cursor:grab;opacity:0;font-size:13px;line-height:20px;user-select:none}
 .dwv-group-head:hover .dwv-grip,.dwv-group-head:focus-within .dwv-grip{opacity:1}
 .dwv-rename{height:24px;min-width:120px;flex:1;padding:0 6px;border-radius:6px;border:1px solid var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;font-size:14px;outline:none}
-.dwv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(258px,1fr));gap:12px}
-.dwv-card{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:13px 14px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
-.dwv-card-tinted{background:color-mix(in srgb,var(--dwv-color) 6%,var(--dsw-alias-bg-layer-1));box-shadow:inset 0 2px 0 0 color-mix(in srgb,var(--dwv-color) 70%,transparent)}
+.dwv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:16px}
+.dwv-card{box-shadow:0 2px 5px rgb(0 0 0/.04);position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;padding:16px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.dwv-card-tinted{background:color-mix(in srgb,var(--dwv-color) 3%,var(--dsw-alias-bg-layer-1))}
 .dwv-card-dragging{opacity:.45}
-.dwv-card-head{display:flex;align-items:flex-start;gap:6px}
+.dwv-card-head{display:flex;align-items:center;gap:9px}
 .dwv-card-title-block{flex:1;min-width:0}
 .dwv-card-title{margin:0;font-size:14px;line-height:20px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dwv-card-path{margin:2px 0 0;font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -686,18 +722,18 @@ window.__ModuleLoader__.load({
 .dwv-card-invalid .dwv-card-title{color:var(--dsw-alias-label-secondary)}
 .dwv-icon-btn:disabled{opacity:.35;cursor:not-allowed}
 .dwv-icon-btn:disabled:hover{background:transparent;color:var(--dsw-alias-label-secondary)}
-.dwv-card-actions{display:flex;gap:0;flex:none;opacity:0}
-.dwv-card:hover .dwv-card-actions,.dwv-card:focus-within .dwv-card-actions,.dwv-menu-open .dwv-card-actions{opacity:1}
+.dwv-card-actions{display:flex;gap:2px;flex:none}
 .dwv-icon-btn{width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;padding:0}
 .dwv-icon-btn:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);color:var(--dsw-alias-label-primary)}
-.dwv-session-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
-.dwv-session{display:flex;align-items:center;gap:6px;width:100%;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dwv-session-list{border-top:1px solid var(--dsw-alias-border-l1);list-style:none;margin:0;padding:7px 0 0;display:flex;flex-direction:column;gap:1px}
+.dwv-session{display:flex;align-items:center;gap:9px;width:100%;height:31px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .dwv-session:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
 .dwv-session-title{flex:1;min-width:0;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dwv-session-time{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .dwv-more{align-self:flex-start;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:20px;padding:0 6px;cursor:pointer}
 .dwv-more:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);color:var(--dsw-alias-label-primary)}
 .dwv-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-state-idle-primary)}
+.dwv-dot-idle{opacity:.5}
 .dwv-dot-running{background:var(--dsw-alias-brand-primary)}
 .dwv-dot-waiting{background:var(--dsw-alias-state-warn-primary)}
 .dwv-dot-done{background:var(--dsw-alias-state-success-primary)}
@@ -723,6 +759,48 @@ window.__ModuleLoader__.load({
 .dwv-empty-title{margin:0;font-size:15px;font-weight:600}
 .dwv-empty-body{margin:0;font-size:13px;color:var(--dsw-alias-label-secondary)}
 .dwv-skeleton{height:132px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:linear-gradient(90deg,var(--dsw-alias-bg-layer-1),var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-1));background-size:220% 100%;animation:dwv-shimmer 1.4s ease-in-out infinite}
+.dwv-field{position:relative;flex:1 1 230px;min-width:0}
+.dwv-field svg{position:absolute;left:11px;top:10px;color:var(--dsw-alias-label-secondary);pointer-events:none}
+.dwv-folder{--accent:var(--dwv-color,var(--dsw-alias-brand-primary));width:36px;height:36px;display:grid;place-items:center;flex:none;border-radius:10px;color:color-mix(in srgb,var(--accent) 68%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.dwv-card:hover,.dwv-card:focus-within{border-color:color-mix(in srgb,var(--dwv-color,var(--dsw-alias-brand-primary)) 45%,var(--dsw-alias-border-l1));box-shadow:0 4px 14px rgb(0 0 0/.07)}
+.dwv-btn-primary:hover{filter:brightness(1.09)}
+.dwv-page button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dwv-recent-list li+li{border-top:1px solid var(--dsw-alias-border-l1)}
+.dwv-recent-time,.dwv-session-time{font-variant-numeric:tabular-nums}
+.dwv-dot-running,.dwv-dot-waiting{box-shadow:0 0 0 3px color-mix(in srgb,currentColor 8%,transparent)}
+.dwv-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:-6px}
+.dwv-options{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.dwv-options button{display:flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:29px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:13px}
+.dwv-options button:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
+.dwv-options button[aria-pressed=true],.dwv-pin[aria-pressed=true]{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);color:var(--dsw-alias-brand-primary)}
+.dwv-pin[aria-pressed=true] svg{fill:currentColor}
+.dwv-page[data-view=list] .dwv-grid{grid-template-columns:1fr;gap:5px}
+.dwv-page[data-view=list] .dwv-card{padding:9px 12px;border-radius:10px;gap:6px}
+.dwv-page[data-view=list] .dwv-session-list{padding:0;border:none}
+.dwv-page[data-view=list] .dwv-folder{height:30px;width:30px}
+@container (min-width:760px){
+  .dwv-page[data-view=list] .dwv-card{display:grid;align-items:start;grid-template-columns:minmax(260px,36%) minmax(0,1fr) 110px;column-gap:16px}
+  .dwv-page[data-view=list] .dwv-session-list{grid-column:2;grid-row:1;padding-top:3px}
+  .dwv-page[data-view=list] .dwv-card-meta{align-self:center}
+  .dwv-page[data-view=list] .dwv-more{grid-column:3;grid-row:1;justify-self:end;margin-top:8px}
+  .dwv-page[data-view=list] .dwv-card-head+.dwv-card-meta{grid-column:1;grid-row:2}
+  .dwv-page[data-view=list] .dwv-card-head+.dwv-card-meta:not(:has(.dwv-badge)){display:none}
+}
+@container (max-width:480px){
+  .dwv-options button{padding:0 6px;gap:5px;font-size:12px}
+  .dwv-bar .dwv-options:last-child{margin-left:auto}
+  .dwv-bar .dwv-options:first-child{flex:1 1 300px;justify-content:space-between}
+}
+@container (max-width:650px){
+  .dwv-tools{width:100%}
+  .dwv-inner{gap:20px}
+  .dwv-recent-row{display:grid;grid-template-columns:6px minmax(0,1fr) auto;gap:2px 10px;height:53px}
+  .dwv-recent-ws{grid-column:2;grid-row:2;width:auto;font-size:12px}
+  .dwv-recent-title{grid-column:2;grid-row:1;align-self:end}
+  .dwv-recent-time{grid-column:3;grid-row:1/3}
+  .dwv-recent-row .dwv-dot{grid-row:1/3}
+}
+@container (max-width:480px){.dwv-field{flex-basis:100%}.dwv-tools .dwv-btn{flex:1;justify-content:center}}
 @keyframes dwv-shimmer{0%{background-position:120% 0}100%{background-position:-20% 0}}
 @media (prefers-reduced-motion:reduce){.dwv-chevron,.dwv-skeleton{transition:none;animation:none}}
 `
@@ -847,8 +925,15 @@ window.__ModuleLoader__.load({
       ))
     }
 
+    function lineIcon(path, size = 16) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      }, h('path', { d: path }))
+    }
+
     function StatusDot({ state, t }) {
-      if (state === 'idle') return null
+      if (state === 'idle') return h('span', { className: 'dwv-dot dwv-dot-idle', 'aria-hidden': true })
       const label = state === 'waiting' ? t('statusWaiting') : state === 'running' ? t('statusRunning') : t('statusDone')
       return h('span', { className: `dwv-dot dwv-dot-${state}`, title: label, 'aria-label': label })
     }
@@ -958,8 +1043,9 @@ window.__ModuleLoader__.load({
     function WorkspaceCard({ entry, expanded, now, t, statuses, groups, currentGroupId, color, dragging, pathState = 'ok', useWorkspaceAccess, onOpenSession, onStartSession, onMove, onDelete, onToggleExpand, onDragStart, onDragEnd }) {
       const card = entry.card
       const canDelete = canDeleteWorkspace(useWorkspaceAccess, card.workspaceId, onDelete)
-      const sessions = entry.allSessions ? entry.sessions : expanded ? card.sessions : card.sessions.slice(0, CARD_SESSION_LIMIT)
-      const hidden = entry.allSessions ? 0 : Math.max(0, card.sessions.length - CARD_SESSION_LIMIT)
+      const limit = entry.compact ? 1 : entry.allSessions ? entry.sessions.length : CARD_SESSION_LIMIT
+      const sessions = expanded ? entry.sessions : entry.sessions.slice(0, limit)
+      const hidden = Math.max(0, entry.sessions.length - limit)
       const blocked = pathState !== 'ok'
       const badge = pathState === 'missing' ? t('pathMissing') : pathState === 'unreachable' ? t('pathUnreachable') : ''
       return h(
@@ -975,6 +1061,7 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'dwv-card-head' },
+          h('span', { className: 'dwv-folder' }, lineIcon('M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 10h18', 20)),
           h(
             'div',
             { className: 'dwv-card-title-block' },
@@ -984,6 +1071,11 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'dwv-card-actions' },
+            h('button', {
+              className: 'dwv-icon-btn dwv-pin', type: 'button', onClick: entry.onPin,
+              title: t(entry.pinned ? 'unpin' : 'pin'), 'aria-label': t(entry.pinned ? 'unpin' : 'pin'),
+              'aria-pressed': !!entry.pinned,
+            }, lineIcon('M8 4h8M9 4v6l-3 4v1h12v-1l-3-4V4M12 15v6')),
             h(
               'button',
               {
@@ -996,7 +1088,7 @@ window.__ModuleLoader__.load({
                   if (!blocked) onStartSession(card.workspaceId)
                 },
               },
-              '＋',
+              lineIcon('M5 12h14M12 5v14'),
             ),
             h(CardMenu, { card, groups, currentGroupId, canDelete, t, onMove, onDelete }),
           ),
@@ -1032,7 +1124,7 @@ window.__ModuleLoader__.load({
                 onClick: () => onToggleExpand(card.workspaceId),
                 'aria-expanded': expanded,
               },
-              expanded ? t('collapse') : t('showAll', { n: hidden }),
+              expanded ? t('collapse') : t('showAll', { n: entry.sessions.length }),
             )
           : null,
       )
@@ -1229,6 +1321,8 @@ window.__ModuleLoader__.load({
       const now = useNow()
 
       const [groups, setGroups] = useState(loadLocalGroupState)
+      const [view, setView] = useState(loadView)
+      const [filter, setFilter] = useState('all')
       const [query, setQuery] = useState('')
       const [expandedCards, setExpandedCards] = useState(() => new Set())
       const [dragging, setDragging] = useState(null)
@@ -1271,7 +1365,7 @@ window.__ModuleLoader__.load({
             } else {
               const local = loadLocalGroupState()
               // The Host has no layout yet: adopt this browser's so every client shares it.
-              if (local.groups.length > 0 || Object.keys(local.assignments).length > 0) {
+              if (layoutWeight(local) > 0) {
                 void pushHostState(local)
               }
             }
@@ -1372,8 +1466,22 @@ window.__ModuleLoader__.load({
         [workspaceSnapshot.items, sessionsSnapshot, archived, pinned, t],
       )
 
-      const entries = useMemo(() => matchCards(cards, query), [cards, query])
-      const recent = useMemo(() => recentItems(cards, query, RECENT_LIMIT), [cards, query])
+      const visible = useMemo(() => filterByStatus(cards, statuses, filter), [cards, statuses, filter])
+      const entries = useMemo(() => {
+        const pins = new Set(groups.pins)
+        return matchCards(visible, query).map((entry) => ({
+          ...entry,
+          compact: view === 'list',
+          pinned: pins.has(entry.card.workspaceId),
+          onPin: () => mutate((previous) => togglePin(previous, entry.card.workspaceId)),
+        }))
+      }, [visible, query, view, groups.pins, mutate])
+      const showingResults = query.trim() !== '' || filter !== 'all'
+      const pinnedEntries = useMemo(() => {
+        const byId = new Map(entries.map((entry) => [entry.card.workspaceId, entry]))
+        return (groups.pins ?? []).map((id) => byId.get(id)).filter(Boolean)
+      }, [entries, groups.pins])
+      const recent = useMemo(() => recentItems(visible, query, RECENT_LIMIT), [visible, query])
 
       const sessionTotal = useMemo(() => cards.reduce((sum, card) => sum + card.count, 0), [cards])
 
@@ -1505,7 +1613,7 @@ window.__ModuleLoader__.load({
 
       return h(
         'div',
-        { className: 'dwv-page' },
+        { className: 'dwv-page', 'data-view': view },
         h(
           'div',
           { className: 'dwv-inner' },
@@ -1521,28 +1629,55 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { className: 'dwv-tools' },
-              h('input', {
-                className: 'dwv-search',
-                type: 'search',
-                value: query,
-                placeholder: t('searchPlaceholder'),
-                'aria-label': t('searchPlaceholder'),
-                onChange: (event) => setQuery(event.target.value),
-              }),
+              h('div', { className: 'dwv-field' },
+                lineIcon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6'),
+                h('input', {
+                  className: 'dwv-search',
+                  type: 'search',
+                  value: query,
+                  placeholder: t('searchPlaceholder'),
+                  'aria-label': t('searchPlaceholder'),
+                  onChange: (event) => setQuery(event.target.value),
+                }),
+              ),
               h(
                 'button',
                 { type: 'button', className: 'dwv-btn dwv-btn-ghost', onClick: () => mutate((previous) => setAllCollapsed(previous, !allCollapsed)) },
                 allCollapsed ? t('expandAll') : t('collapseAll'),
               ),
-              h('button', { type: 'button', className: 'dwv-btn dwv-btn-primary', onClick: createGroup }, t('newGroup')),
+              h('button', { type: 'button', className: 'dwv-btn dwv-btn-primary', onClick: createGroup }, lineIcon('M5 12h14M12 5v14'), t('newGroup')),
             ),
           ),
 
+          h('div', { className: 'dwv-bar' },
+            h('div', { className: 'dwv-options', role: 'group', 'aria-label': t('filterLabel') },
+              Object.entries(FILTERS).map(([id, label]) =>
+                h('button', {
+                  key: id, type: 'button', 'aria-pressed': filter === id, onClick: () => setFilter(id),
+                }, id === 'all' ? null : h('span', { className: 'dwv-dot dwv-dot-' + id }), t(label)),
+              ),
+            ),
+            h('div', { className: 'dwv-options' },
+              ['grid', 'list'].map((id) => h('button', {
+                key: id, type: 'button', title: t(id), 'aria-label': t(id), 'aria-pressed': view === id,
+                onClick: () => {
+                  setView(id)
+                  try { window.localStorage.setItem(VIEW_KEY, id) } catch { /* Keep the in-memory preference. */ }
+                },
+              }, id === 'grid' ? lineIcon('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z') : lineIcon('M4 6h16M4 12h16M4 18h16'))),
+            ),
+          ),
+          !showingResults && pinnedEntries.length > 0
+            ? h('section', { className: 'dwv-section' },
+                h('h2', { className: 'dwv-section-title' }, t('pinnedSpaces')),
+                h('div', { className: 'dwv-grid' }, pinnedEntries.map(renderCard)),
+              )
+            : null,
           recent.length > 0
             ? h(
                 'section',
                 { className: 'dwv-section' },
-                h('h2', { className: 'dwv-section-title' }, t('recent')),
+                h('h2', { className: 'dwv-section-title' }, lineIcon('M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2'), t('recent')),
                 h(
                   'ul',
                   { className: 'dwv-recent-list' },
@@ -1555,7 +1690,6 @@ window.__ModuleLoader__.load({
                         { type: 'button', className: 'dwv-recent-row', title: item.title, onClick: () => openSession(item.id) },
                         h(StatusDot, { state: sessionState(statuses.get(item.id)), t }),
                         h('span', { className: 'dwv-recent-ws' }, item.workspaceTitle),
-                        h('span', { className: 'dwv-recent-sep' }, '·'),
                         h('span', { className: 'dwv-recent-title' }, item.title),
                         h('span', { className: 'dwv-recent-time' }, relativeTime(item.updatedAt, now, t)),
                       ),
@@ -1572,14 +1706,14 @@ window.__ModuleLoader__.load({
                 h('p', { className: 'dwv-empty-title' }, t('emptyTitle')),
                 h('p', { className: 'dwv-empty-body' }, t('emptyBody')),
               )
-            : query.trim() !== ''
+            : showingResults
               ? h(
                   'section',
                   { className: 'dwv-section' },
-                  h('h2', { className: 'dwv-section-title' }, t('searchResults')),
+                  h('h2', { className: 'dwv-section-title' }, t(query.trim() ? 'searchResults' : 'filtered')),
                   entries.length === 0
                     ? h('div', { className: 'dwv-drop' }, t('noResults'))
-                    : h('div', { className: 'dwv-grid' }, entries.map(renderCard)),
+                    : h('div', { className: 'dwv-grid' }, [...pinnedEntries, ...entries.filter((entry) => !entry.pinned)].map(renderCard)),
                 )
               : h(
                   'div',
@@ -1732,6 +1866,8 @@ window.__ModuleLoader__.load({
         )
       },
       _internal: {
+        togglePin,
+        filterByStatus,
         normalizeGroupState,
         createGroupState,
         renameGroup,
